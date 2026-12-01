@@ -15,7 +15,6 @@ import 'package:mobile_wash_control/mobile/pages/programs.dart';
 import 'package:mobile_wash_control/mobile/pages/programs/editProgram.dart';
 import 'package:mobile_wash_control/mobile/pages/settings.dart';
 import 'package:mobile_wash_control/mobile/pages/settings/kasse.dart';
-import 'package:mobile_wash_control/mobile/pages/settings/presets.dart';
 import 'package:mobile_wash_control/mobile/pages/settings/station.dart';
 import 'package:mobile_wash_control/mobile/pages/statistics.dart';
 import 'package:mobile_wash_control/mobile/pages/users.dart';
@@ -63,7 +62,6 @@ class Application extends StatelessWidget {
         "/mobile/settings": (context) => SettingsPage(),
         "/mobile/settings/post": (context) => StationPage(),
         "/mobile/settings/kasse": (context) => KassePage(),
-        "/mobile/settings/default": (context) => PresetsPage(),
 
         "/mobile/statistics": (context) => StatisticsPage(),
         "/mobile/motors": (context) => MotorPage(),

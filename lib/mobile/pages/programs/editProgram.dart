@@ -29,6 +29,10 @@ class _EditProgramPageState extends State<EditProgramPage> {
     _controllers["motor"] = TextEditingController();
     _controllers["motorPreflight"] = TextEditingController();
     _controllers["script"] = TextEditingController();
+    _controllers["uiCode"] = TextEditingController();
+    entity.Program.uiLanguages.forEach((lang) {
+      _controllers["uiName_$lang"] = TextEditingController();
+    });
     _relaysControllers["relays"] = List.generate(entity.Program.relayCount, (index) {
       var controller = TextEditingController();
       controller.addListener(() {
@@ -75,6 +79,10 @@ class _EditProgramPageState extends State<EditProgramPage> {
     super.initState();
   }
 
+  /// Загрузка программы - один раз; иначе каждая перерисовка страницы перечитывала бы программу
+  /// и сбрасывала несохранённые правки.
+  Future<void>? _loading;
+
   @override
   void dispose() {
     disposeInputs();
@@ -102,6 +110,10 @@ class _EditProgramPageState extends State<EditProgramPage> {
     _controllers["motor"]!.text = program.motorSpeedPercent.toString();
     _controllers["motorPreflight"]!.text = program.preflightMotorSpeedPercent.toString();
     _controllers["script"]!.text = program.script;
+    _controllers["uiCode"]!.text = program.uiCode;
+    entity.Program.uiLanguages.forEach((lang) {
+      _controllers["uiName_$lang"]!.text = program.uiNames[lang] ?? "";
+    });
 
     var relays = _relaysControllers["relays"];
     program.relays.forEach((element) {
@@ -131,6 +143,8 @@ class _EditProgramPageState extends State<EditProgramPage> {
     final int? id = args[PageArgCode.programID];
     final Repository repository = args[PageArgCode.repository];
 
+    _loading ??= getProgram(id, repository, context);
+
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -144,7 +158,7 @@ class _EditProgramPageState extends State<EditProgramPage> {
         ),
         key: _scaffoldKey,
         body: FutureBuilder(
-          future: getProgram(id, repository, context),
+          future: _loading,
           builder: (BuildContext context, AsyncSnapshot<dynamic> snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
               return Center(
@@ -369,6 +383,43 @@ class _EditProgramPageState extends State<EditProgramPage> {
                       Card(
                         child: ExpansionTile(
                           title: Text(
+                            context.tr('program_ui'),
+                            style: theme.textTheme.titleLarge,
+                          ),
+                          childrenPadding: EdgeInsets.all(8),
+                          children: [
+                            TextField(
+                              controller: _controllers["uiCode"],
+                              readOnly: true,
+                              decoration: InputDecoration(
+                                labelText: context.tr('program_ui_code'),
+                                helperText: context.tr('program_ui_code_hint'),
+                              ),
+                            ),
+                            ...entity.Program.uiLanguages.map(
+                              (lang) => TextField(
+                                controller: _controllers["uiName_$lang"],
+                                decoration: InputDecoration(labelText: "${context.tr('program_ui_name')} (${lang.toUpperCase()})"),
+                                onChanged: (value) {
+                                  final names = Map<String, String>.of(_program.value.uiNames);
+                                  names[lang] = value;
+                                  _program.value = _program.value.copyWith(uiNames: names);
+                                },
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Text(
+                                context.tr('program_ui_hint'),
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Card(
+                        child: ExpansionTile(
+                          title: Text(
                             context.tr('script'),
                             style: theme.textTheme.titleLarge,
                           ),
@@ -464,6 +515,28 @@ class _EditProgramPageState extends State<EditProgramPage> {
                               },
                               child: Text(context.tr('cancel')),
                             ),
+                            if (id != null)
+                              ElevatedButton(
+                                style: ElevatedButton.styleFrom(foregroundColor: theme.colorScheme.error),
+                                onPressed: () async {
+                                  final confirm = await showDialog<bool>(
+                                    context: context,
+                                    builder: (ctx) => AlertDialog(
+                                      title: Text(ctx.tr('delete_program_title')),
+                                      content: Text(ctx.tr('delete_program_text', namedArgs: {'name': program.name})),
+                                      actions: [
+                                        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('no'))),
+                                        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(ctx.tr('yes'))),
+                                      ],
+                                    ),
+                                  );
+                                  if (confirm != true || !context.mounted) return;
+                                  if (await repository.deleteProgram(id, context: context) && context.mounted) {
+                                    Navigator.pop(context);
+                                  }
+                                },
+                                child: Text(context.tr('delete')),
+                              ),
                           ],
                         ),
                       ),

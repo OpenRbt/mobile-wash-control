@@ -6,6 +6,7 @@ import 'package:mobile_wash_control/mobile/widgets/programms/programListTile.dar
 import 'package:mobile_wash_control/repository/lea_central_wash_repo/repository.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:mobile_wash_control/utils/utils.dart';
+import 'package:mobile_wash_control/mobile/widgets/common/snackBars.dart';
 
 class ProgramsPage extends StatefulWidget {
   @override
@@ -17,6 +18,52 @@ class _ProgramsPageState extends State<ProgramsPage> {
   @override
   void initState() {
     super.initState();
+  }
+
+  /// Новая программа создаётся только из программ загруженного скина: выбрали программу скина -
+  /// она сохраняется с кодом, названиями и настройками из programs.json и открывается на редактирование.
+  Future<void> addProgramFromSkin(BuildContext context, LeaCentralRepository repository) async {
+    final programs = await repository.listSkinPrograms(context: context);
+    if (!context.mounted) return;
+    // одна программа может быть в нескольких скинах - в списке по одному коду
+    final byCode = <String, SkinProgram>{};
+    programs.forEach((p) => byCode.putIfAbsent(p.code, () => p));
+    final lang = context.locale.languageCode;
+    final catalog = byCode.values.toList()..sort((a, b) => a.title(lang).compareTo(b.title(lang)));
+
+    if (catalog.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBars.getErrorSnackBar(message: context.tr('no_skin_programs')),
+      );
+      return;
+    }
+
+    final entry = await showDialog<SkinProgram>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text(ctx.tr('program_not_in_skin')),
+        children: catalog
+            .map((e) => SimpleDialogOption(
+                  onPressed: () => Navigator.pop(ctx, e),
+                  child: Text(e.title(lang)),
+                ))
+            .toList(),
+      ),
+    );
+    if (entry == null || !context.mounted) return;
+
+    final id = await repository.saveProgram(Program.fromSkinProgram(entry), context: context);
+    if (!context.mounted) return;
+    await repository.updatePrograms(context: context);
+    if (id == null || !context.mounted) return;
+
+    var args = Map<PageArgCode, dynamic>();
+    args[PageArgCode.repository] = repository;
+    args[PageArgCode.programID] = id;
+    await Navigator.pushNamed(context, "/mobile/programs/edit", arguments: args);
+    if (context.mounted) {
+      await repository.updatePrograms(context: context);
+    }
   }
 
   @override
@@ -144,14 +191,7 @@ class _ProgramsPageState extends State<ProgramsPage> {
                   ),
                   Divider(),
                   TextButton(
-                    onPressed: () {
-                      var args = Map<PageArgCode, dynamic>();
-                      args[PageArgCode.repository] = repository;
-                      args[PageArgCode.programID] = null;
-                      Navigator.pushNamed(context, "/mobile/programs/edit", arguments: args).then(
-                        (value) => repository.updatePrograms(context: context),
-                      );
-                    },
+                    onPressed: () => addProgramFromSkin(context, repository),
                     child: Text("${context.tr('add')}"),
                   ),
                 ],

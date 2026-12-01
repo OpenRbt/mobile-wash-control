@@ -22,6 +22,121 @@ class SkinsPage extends StatefulWidget {
 class _SkinsPageState extends State<SkinsPage> {
   List<SkinInfo>? _skins;
   bool _loading = false;
+  Uint8List? _washLogo;
+  bool _washLogoLoaded = false;
+  bool _washLogoBusy = false;
+
+  static const int _washLogoMaxBytes = 2 * 1024 * 1024;
+
+  Future<void> _loadWashLogo(Repository repository) async {
+    final bytes = await repository.getWashLogo(context: context);
+    if (!mounted) return;
+    setState(() {
+      _washLogo = bytes.isEmpty ? null : Uint8List.fromList(bytes);
+      _washLogoLoaded = true;
+    });
+  }
+
+  Future<void> _uploadWashLogo(Repository repository) async {
+    final file = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: ['png'],
+    );
+    if (file == null) return;
+    final bytes = await readPickedFileBytes(file);
+    if (bytes == null || !mounted) return;
+    final isPng = bytes.length > 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
+    if (!isPng || bytes.length > _washLogoMaxBytes) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.tr('wash_logo_bad_file'))),
+      );
+      return;
+    }
+    setState(() => _washLogoBusy = true);
+    try {
+      if (await repository.uploadWashLogo(bytes, context: context)) {
+        await _loadWashLogo(repository);
+      }
+    } finally {
+      if (mounted) setState(() => _washLogoBusy = false);
+    }
+  }
+
+  Future<void> _deleteWashLogo(Repository repository) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: Text(context.tr('delete')),
+          content: Text("${context.tr('wash_logo')}?"),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(context.tr('cancel')),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(context.tr('delete')),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirm != true || !mounted) return;
+    setState(() => _washLogoBusy = true);
+    try {
+      if (await repository.deleteWashLogo(context: context)) {
+        await _loadWashLogo(repository);
+      }
+    } finally {
+      if (mounted) setState(() => _washLogoBusy = false);
+    }
+  }
+
+  Widget _washLogoCard(Repository repository, ThemeData theme) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(context.tr('wash_logo'), style: theme.textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text(context.tr('wash_logo_hint'), style: theme.textTheme.bodySmall),
+            const SizedBox(height: 12),
+            Container(
+              height: 80,
+              width: double.infinity,
+              alignment: Alignment.center,
+              color: Colors.black12,
+              child: !_washLogoLoaded
+                  ? const CircularProgressIndicator()
+                  : _washLogo == null
+                      ? Text(context.tr('wash_logo_none'))
+                      : Image.memory(_washLogo!, fit: BoxFit.contain),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                ElevatedButton.icon(
+                  icon: const Icon(Icons.upload),
+                  label: Text(context.tr('wash_logo_upload')),
+                  onPressed: _washLogoBusy ? null : () => _uploadWashLogo(repository),
+                ),
+                if (_washLogo != null)
+                  TextButton.icon(
+                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                    label: Text(context.tr('delete')),
+                    onPressed: _washLogoBusy ? null : () => _deleteWashLogo(repository),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Future<void> _loadSkins(Repository repository) async {
     setState(() {
@@ -134,6 +249,12 @@ class _SkinsPageState extends State<SkinsPage> {
     if (_skins == null && !_loading) {
       _loadSkins(repository);
     }
+    if (!_washLogoLoaded && !_washLogoBusy) {
+      _washLogoBusy = true;
+      _loadWashLogo(repository).whenComplete(() {
+        if (mounted) setState(() => _washLogoBusy = false);
+      });
+    }
 
     final theme = Theme.of(context);
 
@@ -151,18 +272,26 @@ class _SkinsPageState extends State<SkinsPage> {
       ),
       body: _loading && _skins == null
           ? Center(child: CircularProgressIndicator())
-          : _skins == null || _skins!.isEmpty
-              ? Center(
-                  child: Text(
-                    context.tr('no_data'),
-                    style: theme.textTheme.titleLarge,
-                  ),
-                )
-              : ListView.builder(
-                  itemCount: _skins!.length,
+          : ListView.builder(
+                  // 0 - логотип мойки, дальше скины (или "нет данных")
+                  itemCount: 1 + ((_skins == null || _skins!.isEmpty) ? 1 : _skins!.length),
                   physics: ClampingScrollPhysics(),
                   itemBuilder: (context, index) {
-                    final skin = _skins![index];
+                    if (index == 0) {
+                      return _washLogoCard(repository, theme);
+                    }
+                    if (_skins == null || _skins!.isEmpty) {
+                      return Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Center(
+                          child: Text(
+                            context.tr('no_data'),
+                            style: theme.textTheme.titleLarge,
+                          ),
+                        ),
+                      );
+                    }
+                    final skin = _skins![index - 1];
                     return Card(
                       child: ListTile(
                         title: Text(

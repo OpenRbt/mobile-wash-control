@@ -632,14 +632,6 @@ class KasseConfig {
   }
 }
 
-class StationPreset {
-  String name;
-  List<Program> programs;
-  List<StationButton> stationButtons;
-
-  StationPreset({required this.programs, required this.stationButtons, required this.name});
-}
-
 class RunProgramConfig {
   String stationHash;
   int? stationID;
@@ -712,6 +704,29 @@ class SkinInfo {
   String? label;
 
   SkinInfo({required this.name, this.label});
+}
+
+/// Программа из programs.json загруженного скина: из этого списка создаются новые программы.
+class SkinProgram {
+  String skin;
+  String code;
+  Map<String, String> names;
+  List<RelayConfig> relays;
+  int? motorSpeedPercent;
+  bool preflightEnabled;
+  bool isFinishingProgram;
+
+  SkinProgram({
+    required this.skin,
+    required this.code,
+    this.names = const {},
+    this.relays = const [],
+    this.motorSpeedPercent,
+    this.preflightEnabled = false,
+    this.isFinishingProgram = false,
+  });
+
+  String title(String lang) => "${names[lang] ?? names['ru'] ?? names['en'] ?? code} ($code)";
 }
 
 class SkinFileInfo {

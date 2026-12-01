@@ -691,16 +691,22 @@ class LeaCentralRepository extends Repository {
   }
 
   @override
-  Future<void> saveProgram(
+  Future<int?> saveProgram(
     entity.Program program, {
     BuildContext? context,
   }) async {
     try {
       int id;
       if (program.id == null) {
-        final programs = await getPrograms();
-        var maxId = programs?.reduce((a, b) => a.id! > b.id! ? a : b);
-        id = (maxId?.id ?? 1000) + 1;
+        // свежий список: по кешу две новые программы подряд получили бы один id
+        await updatePrograms();
+        final programs = _programs.value;
+        // на новой установке программ нет: reduce на пустом списке падает
+        int? maxId;
+        programs?.forEach((p) {
+          if (p.id != null && (maxId == null || p.id! > maxId!)) maxId = p.id;
+        });
+        id = (maxId ?? 1000) + 1;
       } else {
         id = program.id!;
       }
@@ -715,6 +721,8 @@ class LeaCentralRepository extends Repository {
         preflightEnabled: program.preflightEnabled,
         script: program.script,
         scriptEnabled: program.scriptEnabled,
+        uiNames: Map.fromEntries(program.uiNames.entries.where((e) => e.value.trim().isNotEmpty).map((e) => MapEntry(e.key, e.value.trim()))),
+        uiCode: program.uiCode.trim(),
         relays:
             program.relays
                 .where((element) => element.timeOn > 0)
@@ -748,8 +756,18 @@ class LeaCentralRepository extends Repository {
           ),
         );
       }
+      return id;
     } on ApiException catch (e) {
       switch (e.code) {
+        case 422:
+          if (context != null) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBars.getErrorSnackBar(
+                message: context.tr('program_not_in_skin'),
+              ),
+            );
+          }
+          break;
         default:
           if (context != null) {
             ScaffoldMessenger.of(context).showSnackBar(
@@ -770,6 +788,50 @@ class LeaCentralRepository extends Repository {
         );
       }
     }
+    return null;
+  }
+
+  @override
+  Future<bool> deleteProgram(int id, {BuildContext? context}) async {
+    try {
+      final url = Uri.parse('${api.apiClient.basePath}/delete-program');
+      final response = await http.post(
+        url,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'id': id}),
+      );
+      String? message;
+      switch (response.statusCode) {
+        case 204:
+          if (context != null) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBars.getSuccessSnackBar(message: context.tr('program_deleted')),
+            );
+          }
+          await updatePrograms();
+          return true;
+        case 409:
+          message = context?.tr('program_in_use');
+          break;
+        case 404:
+          message = context?.tr('program_not_found');
+          break;
+        default:
+          message = context == null ? null : "${context.tr('error')}: ${response.statusCode}";
+      }
+      if (context != null && message != null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBars.getErrorSnackBar(message: message));
+      }
+    } catch (e) {
+      if (context != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBars.getErrorSnackBar(
+            message: "${context.tr('an_unknown_error_has_occurred')}: $e",
+          ),
+        );
+      }
+    }
+    return false;
   }
 
   @override
@@ -3069,6 +3131,42 @@ class LeaCentralRepository extends Repository {
   }
 
   @override
+  Future<List<entity.SkinProgram>> listSkinPrograms({String? skin, BuildContext? context}) async {
+    try {
+      final query = (skin == null || skin.isEmpty) ? '' : '?skin=${Uri.encodeQueryComponent(skin)}';
+      final url = Uri.parse('${api.apiClient.basePath}/skin-programs$query');
+      final response = await http.get(url);
+      if (response.statusCode == 200) {
+        final List<dynamic> data = jsonDecode(utf8.decode(response.bodyBytes));
+        return data.map((e) {
+          final relays = ((e['relays'] as List?) ?? [])
+              .where((r) => r['id'] is int)
+              .map((r) => entity.RelayConfig.FromApi(r['id'], r['timeon'] ?? 1000, r['timeoff'] ?? 0))
+              .toList();
+          return entity.SkinProgram(
+            skin: e['skin'] ?? '',
+            code: e['code'] ?? '',
+            names: ((e['names'] as Map?) ?? {}).map((k, v) => MapEntry(k.toString(), v.toString())),
+            relays: relays,
+            motorSpeedPercent: e['motorSpeedPercent'],
+            preflightEnabled: e['preflightEnabled'] ?? false,
+            isFinishingProgram: e['isFinishingProgram'] ?? false,
+          );
+        }).toList();
+      }
+    } catch (e) {
+      if (context != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBars.getErrorSnackBar(
+            message: "${context.tr('an_unknown_error_has_occurred')}: $e",
+          ),
+        );
+      }
+    }
+    return [];
+  }
+
+  @override
   Future<void> uploadSkin(String name, List<int> zipBytes, {BuildContext? context}) async {
     try {
       final url = Uri.parse('${api.apiClient.basePath}/firmware/skin/$name/upload');
@@ -3248,5 +3346,85 @@ class LeaCentralRepository extends Repository {
         );
       }
     }
+  }
+
+  // --- Wash logo ---
+
+  static const _washFilesSkin = '_wash';
+  static const _washLogoFile = 'logo.png';
+
+  void _washLogoSnack(BuildContext? context, SnackBar bar) {
+    if (context != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(bar);
+    }
+  }
+
+  @override
+  Future<List<int>> getWashLogo({BuildContext? context}) async {
+    try {
+      final url = Uri.parse('${api.apiClient.basePath}/firmware/skin/$_washFilesSkin/file').replace(
+        queryParameters: {'path': _washLogoFile},
+      );
+      final response = await http.get(url);
+      if (response.statusCode == 200) {
+        return response.bodyBytes;
+      }
+      if (response.statusCode != 404 && context != null && context.mounted) {
+        _washLogoSnack(context, SnackBars.getErrorSnackBar(message: "${context.tr('error')}: ${response.statusCode}"));
+      }
+    } catch (e) {
+      if (context != null && context.mounted) {
+        _washLogoSnack(context, SnackBars.getErrorSnackBar(message: "${context.tr('an_unknown_error_has_occurred')}: $e"));
+      }
+    }
+    return [];
+  }
+
+  @override
+  Future<bool> uploadWashLogo(List<int> bytes, {BuildContext? context}) async {
+    try {
+      final url = Uri.parse('${api.apiClient.basePath}/firmware/skin/$_washFilesSkin/file').replace(
+        queryParameters: {'path': _washLogoFile},
+      );
+      final request = http.MultipartRequest('PUT', url);
+      request.files.add(http.MultipartFile.fromBytes('file', bytes, filename: _washLogoFile));
+      final response = await http.Response.fromStream(await request.send());
+      if (response.statusCode == 204) {
+        if (context != null && context.mounted) {
+          _washLogoSnack(context, SnackBars.getSuccessSnackBar(message: context.tr('wash_logo_uploaded')));
+        }
+        return true;
+      }
+      if (context != null && context.mounted) {
+        _washLogoSnack(context, SnackBars.getErrorSnackBar(message: "${context.tr('error')}: ${response.statusCode}"));
+      }
+    } catch (e) {
+      if (context != null && context.mounted) {
+        _washLogoSnack(context, SnackBars.getErrorSnackBar(message: "${context.tr('an_unknown_error_has_occurred')}: $e"));
+      }
+    }
+    return false;
+  }
+
+  @override
+  Future<bool> deleteWashLogo({BuildContext? context}) async {
+    try {
+      final url = Uri.parse('${api.apiClient.basePath}/firmware/skin/$_washFilesSkin');
+      final response = await http.delete(url);
+      if (response.statusCode == 204 || response.statusCode == 404) {
+        if (context != null && context.mounted) {
+          _washLogoSnack(context, SnackBars.getSuccessSnackBar(message: context.tr('wash_logo_deleted')));
+        }
+        return true;
+      }
+      if (context != null && context.mounted) {
+        _washLogoSnack(context, SnackBars.getErrorSnackBar(message: "${context.tr('error')}: ${response.statusCode}"));
+      }
+    } catch (e) {
+      if (context != null && context.mounted) {
+        _washLogoSnack(context, SnackBars.getErrorSnackBar(message: "${context.tr('an_unknown_error_has_occurred')}: $e"));
+      }
+    }
+    return false;
   }
 }

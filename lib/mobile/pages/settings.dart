@@ -327,17 +327,6 @@ class _SettingsPageState extends State<SettingsPage> {
                           );
                         },
                       ),
-                      ElevatedButton(
-                        child: Text(context.tr('posts_presets')),
-                        onPressed: () {
-                          args[PageArgCode.repository] = repository;
-                          Navigator.pushNamed(
-                            context,
-                            "/mobile/settings/default",
-                            arguments: args,
-                          );
-                        },
-                      ),
                     ],
                   ),
                 ),
