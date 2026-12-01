@@ -25,7 +25,11 @@ abstract class Repository {
 
   Future<List<Program>?> getPrograms();
   Future<Program?> getProgram(int id, {BuildContext? context});
-  Future<void> saveProgram(Program program, {BuildContext? context});
+  /// Сохраняет программу; возвращает её id или null, если сохранить не удалось.
+  Future<int?> saveProgram(Program program, {BuildContext? context});
+
+  /// Удаляет программу, не привязанную к постам. true - удалена.
+  Future<bool> deleteProgram(int id, {BuildContext? context});
   Program? getCurrentProgram(int id);
 
   Future<bool> addServiceMoney(int id, int amount, {BuildContext? context, bool showMessage});
@@ -183,6 +187,8 @@ abstract class Repository {
 
   // Skins
   Future<List<SkinInfo>> listSkins({BuildContext? context});
+  /// Программы загруженных скинов (programs.json); skin == null - всех скинов.
+  Future<List<SkinProgram>> listSkinPrograms({String? skin, BuildContext? context});
   Future<void> uploadSkin(String name, List<int> zipBytes, {BuildContext? context});
   Future<void> deleteSkin(String name, {BuildContext? context});
   Future<List<int>> downloadSkin(String name, {BuildContext? context});
@@ -191,4 +197,11 @@ abstract class Repository {
   Future<List<SkinFileInfo>> getSkinManifest(String name, {BuildContext? context});
   Future<List<int>> getSkinFile(String name, String path, {BuildContext? context});
   Future<void> uploadSkinFile(String name, String path, List<int> bytes, {BuildContext? context});
+
+  // Логотип мойки: хранится на сервере отдельно от скинов (служебное имя "_wash"), посту
+  // отдаётся как wash/logo.png - скин показывает его вместо своего логотипа.
+  /// Картинка логотипа; пусто - логотип не загружен.
+  Future<List<int>> getWashLogo({BuildContext? context});
+  Future<bool> uploadWashLogo(List<int> bytes, {BuildContext? context});
+  Future<bool> deleteWashLogo({BuildContext? context});
 }

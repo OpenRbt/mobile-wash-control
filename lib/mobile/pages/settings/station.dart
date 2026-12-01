@@ -238,6 +238,71 @@ class _StationPageState extends State<StationPage> {
     );
   }
 
+  /// Отличаются ли настройки мотора и реле у двух программ.
+  bool _settingsDiffer(entity.Program a, entity.Program b) {
+    bool relaysDiffer(List<entity.RelayConfig> x, List<entity.RelayConfig> y) {
+      if (x.length != y.length) return true;
+      for (var i = 0; i < x.length; i++) {
+        final xOn = x[i].timeOn > 0, yOn = y[i].timeOn > 0;
+        if (xOn != yOn) return true;
+        if (xOn && (x[i].timeOn != y[i].timeOn || x[i].timeOff != y[i].timeOff)) return true;
+      }
+      return false;
+    }
+
+    return a.motorSpeedPercent != b.motorSpeedPercent ||
+        a.preflightEnabled != b.preflightEnabled ||
+        a.preflightMotorSpeedPercent != b.preflightMotorSpeedPercent ||
+        relaysDiffer(a.relays, b.relays) ||
+        relaysDiffer(a.relaysPreflight, b.relaysPreflight);
+  }
+
+  List<entity.RelayConfig> _copyRelays(List<entity.RelayConfig> relays) =>
+      relays.map((r) => entity.RelayConfig.FromApi(r.id, r.timeOn, r.timeOff)).toList();
+
+  /// Перевод поста на новые программы: при замене старой программы (old_...) на новую
+  /// предлагаем перенести настройки мотора и реле, если они отличаются.
+  /// Программа общая для всех постов - новые настройки сохраняются в ней сразу.
+  Future<void> _offerCopySettings(Repository repository, int? oldID, int? newID) async {
+    if (oldID == null || newID == null || oldID == -1 || newID == -1 || oldID == newID) return;
+    final oldProgram = _programs.where((p) => p.id == oldID).firstOrNull;
+    final newProgram = _programs.where((p) => p.id == newID).firstOrNull;
+    if (oldProgram == null || newProgram == null) return;
+    // только перевод со старой программы (old_...) на новую из скина
+    if (!oldProgram.name.startsWith('old_') || newProgram.name.startsWith('old_')) return;
+    if (!_settingsDiffer(oldProgram, newProgram)) return;
+    if (!mounted) return;
+
+    final copy = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(ctx.tr('copy_program_settings_title')),
+        content: Text(ctx.tr('copy_program_settings_text', namedArgs: {
+          'from': oldProgram.name,
+          'to': newProgram.name,
+          'motorFrom': '${oldProgram.motorSpeedPercent}',
+          'motorTo': '${newProgram.motorSpeedPercent}',
+        })),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('no'))),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(ctx.tr('yes'))),
+        ],
+      ),
+    );
+    if (copy != true || !mounted) return;
+
+    final updated = newProgram.copyWith(
+      motorSpeedPercent: oldProgram.motorSpeedPercent,
+      preflightEnabled: oldProgram.preflightEnabled,
+      preflightMotorSpeedPercent: oldProgram.preflightMotorSpeedPercent,
+      relays: _copyRelays(oldProgram.relays),
+      relaysPreflight: _copyRelays(oldProgram.relaysPreflight),
+    );
+    await repository.saveProgram(updated, context: context);
+    final i = _programs.indexWhere((p) => p.id == newID);
+    if (i >= 0) _programs[i] = updated;
+  }
+
   Future<void> _saveConstants(Repository repository, int id) async {
     // int — only changed
     for (var key in _constantsConfig.value.keys) {
@@ -364,7 +429,7 @@ class _StationPageState extends State<StationPage> {
                                 fit: FlexFit.tight,
                                 child: DropdownButtonFormField(
                                   isExpanded: true,
-                                  value: config?.hash ?? "",
+                                  initialValue: config?.hash ?? "",
                                   items: List.generate(
                                     hashes.length,
                                         (index) => DropdownMenuItem(
@@ -464,7 +529,7 @@ class _StationPageState extends State<StationPage> {
                                 fit: FlexFit.tight,
                                 child: DropdownButtonFormField<String>(
                                   isExpanded: true,
-                                  value: (config?.firmwareSkin ?? "").isEmpty ? "" : config?.firmwareSkin,
+                                  initialValue: (config?.firmwareSkin ?? "").isEmpty ? "" : config?.firmwareSkin,
                                   items: [
                                     DropdownMenuItem(
                                       value: "",
@@ -758,10 +823,12 @@ class _StationPageState extends State<StationPage> {
                                       child: Text("${p.id != -1 ? p.id : ""}".padLeft(4) + " : ${p.name}"),
                                     );
                                   }).toList(),
-                                  onChanged: (int? value) {
+                                  onChanged: (int? value) async {
+                                    final oldID = _buttonsConfig.value[index].programID;
                                     final config = [..._buttonsConfig.value];
                                     config[index] = config[index].copyWith(programID: value, clearProgramID: value == null);
                                     _buttonsConfig.value = config;
+                                    await _offerCopySettings(repository, oldID, value);
                                   },
                                 ),
                               ),
@@ -820,7 +887,7 @@ class _StationPageState extends State<StationPage> {
                       },
                       children: [
                         TableRow(
-                          decoration: BoxDecoration(color: theme.colorScheme.surfaceVariant),
+                          decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHighest),
                           children: [
                             Padding(
                               padding: EdgeInsets.all(8),

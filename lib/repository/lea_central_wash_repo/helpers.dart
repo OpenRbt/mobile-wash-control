@@ -6,12 +6,14 @@ class Helpers {
     var res = entity.Program(program.id);
     res.name = program.name ?? "";
     res.price = program.price ?? 0;
-    res.motorSpeedPercent = program.motorSpeedPercent ?? 100;
-    res.preflightMotorSpeedPercent = program.preflightMotorSpeedPercent ?? 100;
+    res.motorSpeedPercent = program.motorSpeedPercent ?? 0;
+    res.preflightMotorSpeedPercent = program.preflightMotorSpeedPercent ?? 0;
     res.preflightEnabled = program.preflightEnabled ?? false;
     res.isFinishingProgram = program.isFinishingProgram ?? false;
     res.script = program.script ?? "";
     res.scriptEnabled = program.scriptEnabled ?? false;
+    res.uiNames = Map.of(program.uiNames);
+    res.uiCode = program.uiCode ?? "";
 
     program.relays.forEach((element) {
       if ((element.timeon ?? 0) + (element.timeoff ?? 0) > 0) {

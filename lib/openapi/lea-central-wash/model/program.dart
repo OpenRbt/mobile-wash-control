@@ -24,6 +24,8 @@ class Program {
     this.preflightRelays = const [],
     this.script,
     this.scriptEnabled,
+    this.uiNames = const {},
+    this.uiCode,
   });
 
   /// Minimum value: 1
@@ -89,6 +91,12 @@ class Program {
 
   bool? scriptEnabled;
 
+  /// Program names for the post screen by language code (ru, kk, en, uz, ky...).
+  Map<String, String> uiNames;
+
+  /// English program code (water, warm_water, foam...) - file name of program icons/images in the skin.
+  String? uiCode;
+
   @override
   bool operator ==(Object other) => identical(this, other) || other is Program &&
      other.id == id &&
@@ -101,7 +109,9 @@ class Program {
      other.relays == relays &&
      other.preflightRelays == preflightRelays &&
      other.script == script &&
-     other.scriptEnabled == scriptEnabled;
+     other.scriptEnabled == scriptEnabled &&
+     other.uiNames == uiNames &&
+     other.uiCode == uiCode;
 
   @override
   int get hashCode =>
@@ -116,10 +126,12 @@ class Program {
     (relays.hashCode) +
     (preflightRelays.hashCode) +
     (script == null ? 0 : script!.hashCode) +
-    (scriptEnabled == null ? 0 : scriptEnabled!.hashCode);
+    (scriptEnabled == null ? 0 : scriptEnabled!.hashCode) +
+    (uiNames.hashCode) +
+    (uiCode == null ? 0 : uiCode!.hashCode);
 
   @override
-  String toString() => 'Program[id=$id, name=$name, price=$price, preflightEnabled=$preflightEnabled, isFinishingProgram=$isFinishingProgram, motorSpeedPercent=$motorSpeedPercent, preflightMotorSpeedPercent=$preflightMotorSpeedPercent, relays=$relays, preflightRelays=$preflightRelays, script=$script, scriptEnabled=$scriptEnabled]';
+  String toString() => 'Program[id=$id, name=$name, price=$price, preflightEnabled=$preflightEnabled, isFinishingProgram=$isFinishingProgram, motorSpeedPercent=$motorSpeedPercent, preflightMotorSpeedPercent=$preflightMotorSpeedPercent, relays=$relays, preflightRelays=$preflightRelays, script=$script, scriptEnabled=$scriptEnabled, uiNames=$uiNames, uiCode=$uiCode]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -162,6 +174,10 @@ class Program {
     if (this.scriptEnabled != null) {
       json[r'scriptEnabled'] = this.scriptEnabled;
     }
+      json[r'uiNames'] = this.uiNames;
+    if (this.uiCode != null) {
+      json[r'uiCode'] = this.uiCode;
+    }
     return json;
   }
 
@@ -195,6 +211,8 @@ class Program {
         preflightRelays: RelayConfig.listFromJson(json[r'preflightRelays']) ?? const [],
         script: mapValueOfType<String>(json, r'script'),
         scriptEnabled: mapValueOfType<bool>(json, r'scriptEnabled'),
+        uiNames: mapCastOfType<String, String>(json, r'uiNames') ?? const {},
+        uiCode: mapValueOfType<String>(json, r'uiCode'),
       );
     }
     return null;
