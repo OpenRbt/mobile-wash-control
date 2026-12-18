@@ -1,127 +1,152 @@
+import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:mobile_wash_control/entity/entity.dart';
 import 'package:mobile_wash_control/entity/vo/page_args_codes.dart';
 import 'package:mobile_wash_control/mobile/widgets/common/content_container.dart';
 import 'package:mobile_wash_control/mobile/widgets/common/washNavigationDrawer.dart';
-import 'package:mobile_wash_control/mobile/widgets/overview/stationCard.dart';
+import 'package:mobile_wash_control/mobile/widgets/overview/station_grid.dart';
 import 'package:mobile_wash_control/repository/lea_central_wash_repo/repository.dart';
-import 'package:easy_localization/easy_localization.dart';
-
-import '../../utils/utils.dart';
+import 'package:mobile_wash_control/utils/utils.dart';
 
 class OverviewPage extends StatefulWidget {
   const OverviewPage({super.key});
 
   @override
-  State<StatefulWidget> createState() => _OverviewPageState();
+  State<OverviewPage> createState() => _OverviewPageState();
 }
 
 enum PostsViewMode { hashes, active }
 
 class _OverviewPageState extends State<OverviewPage> {
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-  }
-
-  @override
-  void dispose() {
-    _postsMode.dispose();
-    super.dispose();
-  }
-
-  Widget buildServiceStatusIcon(IconData mainIcon, bool serviceAvailable, Function onPressed) {
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        IconButton(
-          icon: Icon(mainIcon, color: Colors.white),
-          iconSize:  30.0,
-          splashRadius: 30,
-          onPressed: () {
-            onPressed();
-          },
-        ),
-        if (!serviceAvailable)
-          Positioned(
-            top: 10,
-            right: 10,
-            child: Opacity(
-              opacity: 1,
-              child: CustomPaint(
-                painter: CrossPainter(color: Color.fromRGBO(73, 61, 71, 1)),
-                size: Size(10, 10),
-              ),
-            ),
-          )
-      ],
-    );
-  }
-  ValueNotifier<PostsViewMode> _postsMode = ValueNotifier(PostsViewMode.hashes);
-  final GlobalKey<ScaffoldState> _scaffoldKey = new GlobalKey<ScaffoldState>();
+  PostsViewMode _mode = PostsViewMode.hashes;
+  Future<void>? _initialStatus;
 
   @override
   Widget build(BuildContext context) {
     final initialArgs = ModalRoute.of(context)?.settings.arguments;
-
     if (!isArgsValid(initialArgs, context)) {
       return const SizedBox.shrink();
     }
 
     final args = initialArgs as Map<PageArgCode, dynamic>;
-
     final repository = args[PageArgCode.repository] as LeaCentralRepository;
+    final compact = MediaQuery.sizeOf(context).width <= 600;
+
+    Widget serviceAction(
+      ValueNotifier<ServiceStatus?> status,
+      IconData icon,
+      String label,
+      String route,
+    ) {
+      return ValueListenableBuilder(
+        valueListenable: status,
+        builder: (context, service, _) {
+          if (service?.isConnected != true) return const SizedBox.shrink();
+          return IconButton(
+            tooltip: label,
+            mouseCursor: SystemMouseCursors.click,
+            icon: Badge(
+              isLabelVisible: service?.available != true,
+              child: Icon(icon),
+            ),
+            onPressed: () => Navigator.pushNamed(
+              context,
+              route,
+              arguments: <PageArgCode, dynamic>{
+                PageArgCode.repository: repository,
+              },
+            ),
+          );
+        },
+      );
+    }
 
     return Scaffold(
-      key: _scaffoldKey,
+      backgroundColor: const Color(0xFFF4F3F0),
       appBar: AppBar(
-        title: Text(context.tr('overview')),
+        backgroundColor: const Color(0xFF302B27),
+        foregroundColor: Colors.white,
+        toolbarHeight: compact ? 54 : 60,
+        leadingWidth: compact ? 48 : 72,
+        titleSpacing: 0,
+        excludeHeaderSemantics: true,
+        shape: const Border(
+          bottom: BorderSide(color: Color(0xFFFF6000), width: 2),
+        ),
+        title: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SvgPicture.asset(
+                'assets/openrbt.svg',
+                semanticsLabel: 'OPENRBT',
+                width: compact ? 118 : 145,
+              ),
+              Container(
+                height: 24,
+                width: 1,
+                color: Colors.white24,
+                margin: EdgeInsets.only(left: compact ? 10 : 14),
+              ),
+              PopupMenuButton<PostsViewMode>(
+                tooltip: context.tr('filters'),
+                initialValue: _mode,
+                position: PopupMenuPosition.under,
+                onSelected: (mode) => setState(() => _mode = mode),
+                itemBuilder: (context) => [
+                  PopupMenuItem(
+                    mouseCursor: SystemMouseCursors.click,
+                    value: PostsViewMode.hashes,
+                    child: Text(context.tr('all')),
+                  ),
+                  PopupMenuItem(
+                    mouseCursor: SystemMouseCursors.click,
+                    value: PostsViewMode.active,
+                    child: Text(context.tr('active')),
+                  ),
+                ],
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? 10 : 14,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _mode == PostsViewMode.hashes
+                            ? context.tr('overview')
+                            : context.tr('active'),
+                        style: TextStyle(
+                          fontFamily: 'Manrope',
+                          fontSize: compact ? 15 : 17,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.expand_more, size: 18),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12.0),
-            child: Row(
-              children: [
-                Text("${context.tr('cash_desk')}: "),
-                ValueListenableBuilder(
-                  valueListenable: repository.getKasseStatusNotifier(),
-                  builder: (BuildContext context, KasseStatus? value, Widget? child) {
-                    return Text(
-                      "${value?.status ?? context.tr('no_data')}",
-                    );
-                  },
-                ),
-                SizedBox(width: 20.0),
-
-                ValueListenableBuilder(
-                  valueListenable: repository.getBonusStatusNotifier(),
-                  builder: (BuildContext context, ServiceStatus? srvStat, Widget? child) {
-                    if (srvStat?.isConnected != true){
-                      return Container();
-                    }
-                    return buildServiceStatusIcon(Icons.monetization_on, srvStat?.available == true, () {
-                      var args = Map<PageArgCode, dynamic>();
-                      args[PageArgCode.repository] = repository;
-                      Navigator.pushNamed(context, "/mobile/home/bonus-status", arguments: args);
-                    });
-                  },
-                ),
-                SizedBox(width: 20.0),
-
-                ValueListenableBuilder(
-                  valueListenable: repository.getSbpStatusNotifier(),
-                  builder: (BuildContext context, ServiceStatus? sbpStat, Widget? child) {
-                    if (sbpStat?.isConnected != true){
-                      return Container();
-                    }
-                    return buildServiceStatusIcon(Icons.qr_code_2, sbpStat?.available == true, () {
-                      var args = Map<PageArgCode, dynamic>();
-                      args[PageArgCode.repository] = repository;
-                      Navigator.pushNamed(context, "/mobile/home/sbp-status", arguments: args);
-                    });
-                  },
-                ),
-              ],
-            ),
+          serviceAction(
+            repository.getBonusStatusNotifier(),
+            Icons.monetization_on,
+            context.tr('bonus_program'),
+            '/mobile/home/bonus-status',
+          ),
+          serviceAction(
+            repository.getSbpStatusNotifier(),
+            Icons.qr_code_2,
+            context.tr('SBP'),
+            '/mobile/home/sbp-status',
           ),
         ],
       ),
@@ -130,113 +155,47 @@ class _OverviewPageState extends State<OverviewPage> {
         repository: repository,
       ),
       body: FutureBuilder(
-            future: repository.updateStatus(context: context),
-            builder: (BuildContext context, AsyncSnapshot<void> snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return Center(
-                  child: CircularProgressIndicator(),
-                );
-              }
-              return ContentContainer(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      heightFactor: 1.2,
-                      child: ValueListenableBuilder(
-                        valueListenable: _postsMode,
-                        builder: (BuildContext context, PostsViewMode value, Widget? child) {
-                          return SegmentedButton<PostsViewMode>(
-                            segments: [
-                              ButtonSegment(
-                                value: PostsViewMode.hashes,
-                                label: Text(context.tr('all')),
-                              ),
-                              ButtonSegment(
-                                value: PostsViewMode.active,
-                                label: Text(context.tr('active')),
-                              ),
-                            ],
-                            selected: {value},
-                            onSelectionChanged: (val) {
-                              _postsMode.value = val.single;
-                            },
-                          );
-                        },
-                      ),
-                    ),
-                    ValueListenableBuilder(
-                        valueListenable: repository.getStationsNotifier(),
-                        builder: (BuildContext context, List<Station>? stations, Widget? child) {
-                          return ValueListenableBuilder(
-                              valueListenable: _postsMode,
-                              builder: (BuildContext context, PostsViewMode postViewMode, Widget? _) {
-                                if (stations == null) {
-                                  return Center(child: CircularProgressIndicator());
-                                }
-
-                                List<Station> filteredStations;
-
-                                if (postViewMode == PostsViewMode.active) {
-                                  filteredStations = stations.where((station) => station.status == "online").toList();
-                                } else if(postViewMode == PostsViewMode.hashes) {
-                                  filteredStations = stations.where((station) => (station.hash?.isNotEmpty ?? false)).toList();
-                                } else {
-                                  filteredStations = stations;
-                                }
-
-                                return Expanded(
-                                    child: ListView.builder(
-                                        shrinkWrap: true,
-                                        itemCount: filteredStations.length,
-                                        padding: const EdgeInsets.only(top: 4, bottom: 16),
-                                        physics: ClampingScrollPhysics(),
-                                        itemBuilder: (BuildContext context, int index) {
-                                          var data = filteredStations[index];
-                                          return StationCard(
-                                            data: data,
-                                            onPressed: () {
-                                              var args = Map<PageArgCode, dynamic>();
-                                              args[PageArgCode.repository] = repository;
-                                              args[PageArgCode.stationID] = data.id;
-                                              args[PageArgCode.stationHash] = data.hash;
-                                              Navigator.pushNamed(context, "/mobile/home/managePost", arguments: args);
-                                            },
-                                          );
-                                        }
-                                    )
-                                );
-                              }
-                          );
-                        }
+        future: _initialStatus ??= repository.updateStatus(context: context),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          return ContentContainer(
+            maxWidth: 2160,
+            padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 20),
+            child: ValueListenableBuilder(
+              valueListenable: repository.getStationsNotifier(),
+              builder: (context, stations, _) {
+                if (stations == null) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final filtered = stations
+                    .where(
+                      (station) => switch (_mode) {
+                        PostsViewMode.active => station.status == 'online',
+                        PostsViewMode.hashes =>
+                          station.hash?.isNotEmpty ?? false,
+                      },
                     )
-                  ],
-                ),
-              );
-            },
-          ),
+                    .toList();
+
+                return StationGrid(
+                  stations: filtered,
+                  onSelected: (station) => Navigator.pushNamed(
+                    context,
+                    '/mobile/home/managePost',
+                    arguments: <PageArgCode, dynamic>{
+                      PageArgCode.repository: repository,
+                      PageArgCode.stationID: station.id,
+                      PageArgCode.stationHash: station.hash,
+                    },
+                  ),
+                );
+              },
+            ),
+          );
+        },
+      ),
     );
-  }
-}
-
-class CrossPainter extends CustomPainter {
-  final Color color;
-
-  CrossPainter({required this.color});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Paint paint = Paint()
-      ..color = color
-      ..strokeWidth = 4.0;
-
-    canvas.drawLine(Offset(0, 0), Offset(size.width, size.height), paint);
-    canvas.drawLine(Offset(size.width, 0), Offset(0, size.height), paint);
-  }
-
-  @override
-  bool shouldRepaint(CrossPainter oldDelegate) {
-    return oldDelegate.color != color;
   }
 }
